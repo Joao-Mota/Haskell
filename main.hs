@@ -8,7 +8,7 @@ type Code = [Inst]
 
 
 -- Stack definition
-data Types = Integer Int | Boolean Bool
+data Types = IntV Integer | BoolV Bool
     deriving Show
         
 data StackList a = Stk [a]
@@ -25,29 +25,29 @@ type State = [(String, Types)]
 -- Arithmetic and Boolean expressions
 
 add :: Stack -> Stack
-add (Stk (Integer x : Integer y : xs)) = Stk (Integer(x + y):xs)
-add (Stk (Boolean _ : _ : _)) = error "Stack.add: attempting to add Booleans"
+add (Stk (IntV x : IntV y : xs)) = Stk (IntV(x + y):xs)
+add (Stk (BoolV _ : _ : _)) = error "Stack.add: attempting to add Booleans"
 add _ = error "Stack.add: empty stack"
 
 sub :: Stack -> Stack
-sub (Stk (Integer x : Integer y : xs)) = Stk (Integer(x - y):xs)
-sub (Stk (Boolean _ : _ : _)) = error "Stack.add: attempting to subtract Booleans"
+sub (Stk (IntV x : IntV y : xs)) = Stk (IntV(x - y):xs)
+sub (Stk (BoolV _ : _ : _)) = error "Stack.add: attempting to subtract Booleans"
 sub _ = error "Stack.sub: empty stack"
 
 mult :: Stack -> Stack
-mult (Stk (Integer x : Integer y : xs)) = Stk (Integer(x * y):xs)
-mult (Stk (Boolean _ : _ : _)) = error "Stack.add: attempting to multiply Booleans"
+mult (Stk (IntV x : IntV y : xs)) = Stk (IntV(x * y):xs)
+mult (Stk (BoolV _ : _ : _)) = error "Stack.add: attempting to multiply Booleans"
 mult _ = error "Stack.mult: empty stack"
 
 eq :: Stack -> Stack
-eq (Stk (Integer x : Integer y : xs)) = Stk (Boolean(x == y):xs)
-eq (Stk (Boolean x : Boolean y : xs)) = Stk (Boolean(x == y):xs)
-eq (Stk (Boolean _ : _ : _)) = error "Stack.eq: attempting to compare Booleans"
+eq (Stk (IntV x : IntV y : xs)) = Stk (BoolV(x == y):xs)
+eq (Stk (BoolV x : BoolV y : xs)) = Stk (BoolV(x == y):xs)
+eq (Stk (BoolV _ : _ : _)) = error "Stack.eq: attempting to compare Booleans"
 eq _ = error "Stack.eq: empty stack"
 
 le :: Stack -> Stack
-le (Stk (Integer x : Integer y : xs)) = Stk (Boolean(x <= y):xs)
-le (Stk (Boolean _ : _ : _)) = error "Stack.le: attempting to compare Booleans"
+le (Stk (IntV x : IntV y : xs)) = Stk (BoolV(x <= y):xs)
+le (Stk (BoolV _ : _ : _)) = error "Stack.le: attempting to compare Booleans"
 le _ = error "Stack.le: empty stack"
 
 push :: Types -> Stack -> Stack
@@ -62,11 +62,11 @@ push x (Stk xs) = Stk (x:xs)
 stack2Str :: Stack -> String
 stack2Str (Stk []) = ""
 stack2Str (Stk [x]) = case x of
-    Integer a -> show a
-    Boolean a -> show a
+    IntV a -> show a
+    BoolV a -> show a
 stack2Str (Stk (x:xs)) = case x of
-    Integer a -> show a ++ "," ++ stack2Str (Stk xs)
-    Boolean a -> show a ++ "," ++ stack2Str (Stk xs)
+    IntV a -> show a ++ "," ++ stack2Str (Stk xs)
+    BoolV a -> show a ++ "," ++ stack2Str (Stk xs)
 
 createEmptyStack :: Stack 
 createEmptyStack = Stk []
@@ -95,10 +95,10 @@ getStack (Stk xs) = xs
 
 
 -- test stack
-s1 = push (Integer 9) (push (Integer 3) (push (Integer 3) createEmptyStack))
+s1 = push (IntV 9) (push (IntV 3) (push (IntV 3) createEmptyStack))
 
 -- test state
-s2 = [("x", Integer 0), ("y", Boolean True)]
+s2 = [("x", IntV 0), ("y", BoolV True)]
 
 
 
