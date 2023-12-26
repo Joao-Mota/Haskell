@@ -1,6 +1,6 @@
 import Data.List (intercalate, sortBy)
-import Text.Parsec hiding (State)
-import Text.Parsec.String (Parser)
+import Data.Char (isDigit, isLower)
+
 
 
 data Inst =
@@ -142,31 +142,153 @@ run (x:xs, stack, state) = case x of
 
 
 
--- To help you test your assembler
-testAssembler :: Code -> (String, String)
-testAssembler code = (stack2Str stack, state2Str state)
-    where (_,stack,state) = run(code, createEmptyStack, createEmptyState)
+-- Part 2
+
+-- TODO: Define the Values Aexp, Bexp, Stm, and Program
+
+data Aexp = 
+  Var String |
+  Num Integer |
+  AddP Aexp Aexp |
+  SubP Aexp Aexp |
+  MulP Aexp Aexp
+  deriving Show
+
+data Bexp = 
+  TrueB |
+  FalseB |
+  NotEq Bexp |
+  EqP Aexp Aexp |
+  LeP Aexp Aexp |
+  AndB Bexp Bexp
+  deriving Show
+
+data Stm = 
+  Assign String Aexp |
+  Seq Stm Stm |
+  If Bexp Stm Stm |
+  While Bexp Stm
+  deriving Show
+
+type Program = [Stm]
+
+-- compA :: Aexp -> Code
+compA :: Aexp -> Code
+compA (Var x) = [Fetch x]
+compA (Num n) = [Push n]
+compA (AddP e1 e2) = compA e1 ++ compA e2 ++ [Add]
+compA (SubP e1 e2) = compA e1 ++ compA e2 ++ [Sub]
+compA (MulP e1 e2) = compA e1 ++ compA e2 ++ [Mult]
+
+-- compB :: Bexp -> Code
+compB :: Bexp -> Code
+compB TrueB = [Tru]
+compB FalseB = [Fals]
+compB (NotEq e) = compB e ++ [Neg]
+compB (EqP e1 e2) = compA e1 ++ compA e2 ++ [Equ]
+compB (LeP e1 e2) = compA e1 ++ compA e2 ++ [Le]
+compB (AndB e1 e2) = compB e1 ++ compB e2 ++ [And]
 
 
--- Examples
-main :: IO ()
-main = do
-    print $ testAssembler [Push 10, Push 4, Push 3, Sub, Mult]
-    print $ testAssembler [Fals, Push 3, Tru, Store "var", Store "a", Store "someVar"]
-    print $ testAssembler [Fals, Store "var", Fetch "var"]
-    print $ testAssembler [Push (-20), Tru, Fals]
-    print $ testAssembler [Push (-20), Tru, Tru, Neg]
-    print $ testAssembler [Push (-20), Tru, Tru, Neg, Equ]
-    print $ testAssembler [Push (-20), Push (-21), Le]
-    print $ testAssembler [Push 5, Store "x", Push 1, Fetch "x", Sub, Store "x"]
-    -- print $ ("Testando excecoes 1: ")
-    -- print $ testAssembler [Push 1, Push 2, And]
-    -- print $ ("Testando excecoes 2: ")
-    -- print $ testAssembler [Tru, Tru, Store "y", Fetch "x", Tru]
-    print $ testAssembler [Push 10,Store "i",Push 1,Store "fact",Loop [Push 1,Fetch "i",Equ,Neg] [Fetch "i",Fetch "fact",Mult,Store "fact",Push 1,Fetch "i",Sub,Store "i"]]
+
+-- compile :: Program -> Code
+compile :: Program -> Code
+compile [] = []
+compile (stmt:rest) = compS stmt ++ compile rest
+
+-- compS :: Stm -> Code
+compS :: Stm -> Code
+compS (Assign var expr) = compA expr ++ [Store var]
+compS (Seq s1 s2) = compS s1 ++ compS s2
+compS (If cond s1 s2) = compB cond ++ [Branch (compS s1) (compS s2)]
+compS (While cond body) = [Loop (compB cond) (compS body ++ [Noop])]
+
+-- parse :: String -> Program
+parse :: String -> Program
+parse input = case lexer input of
+  [] -> []
+  tokens -> [fst (parseProgram tokens)]
+
+-- lexer :: String -> [String]
+lexer :: String -> [String]
+lexer = words . filter (not . (`elem` ";"))
+
+-- parseProgram :: [String] -> (Stm, [String])
+parseProgram :: [String] -> (Stm, [String])
+parseProgram [] = error "Parse error: unexpected end of input"
+parseProgram ("if":rest) =
+  let (cond, rest1) = parseBexp rest
+      (s1, rest2) = parseProgram rest1
+      (s2, rest3) = parseProgram rest2
+  in (If cond s1 s2, rest3)
+parseProgram ("while":rest) =
+  let (cond, rest1) = parseBexp rest
+      (body, rest2) = parseProgram rest1
+  in (While cond body, rest2)
+parseProgram ("x":":=":rest) =
+  let (expr, rest1) = parseAexp rest
+  in (Assign "x" expr, rest1)
+parseProgram (_:rest) = error "Parse error: unexpected input"
 
 
 
+
+
+
+-- parseAexp :: [String] -> (Aexp, [String])
+parseAexp :: [String] -> (Aexp, [String])
+parseAexp [] = error "Parse error: unexpected end of input in arithmetic expression"
+parseAexp (x:rest)
+  | all isDigit x = (Num (read x), rest)
+  | isLower (head x) = (Var x, rest)
+  | x == "(" =
+    let (e, rest1) = parseAexp rest
+    in case rest1 of
+         (")":rest2) -> (e, rest2)
+         _ -> error "Parse error: missing ')'"
+  | otherwise = error "Parse error: invalid arithmetic expression"
+
+
+-- parseBexp :: [String] -> (Bexp, [String])
+parseBexp :: [String] -> (Bexp, [String])
+parseBexp ("not":rest) =
+  let (b, rest1) = parseBexp rest
+  in (NotEq b, rest1)
+parseBexp ("true":rest) = (TrueB, rest)
+parseBexp ("false":rest) = (FalseB, rest)
+parseBexp ("and":rest) =
+  let (e1, rest1) = parseBexp rest
+      (e2, rest2) = parseBexp rest1
+  in (AndB e1 e2, rest2)
+parseBexp rest =
+  let (e1, rest1) = parseAexp rest
+  in case rest1 of
+       ("<=":r) ->
+         let (e2, rest2) = parseAexp r
+         in (LeP e1 e2, rest2)
+       ("==":r) ->
+         let (e2, rest2) = parseAexp r
+         in (EqP e1 e2, rest2)
+       _ -> error "Parse error: invalid boolean expression"
+
+
+
+
+-- store2Str :: State -> String
+store2Str :: State -> String
+store2Str state = intercalate "," $ map pairToStr sortedState
+  where
+    pairToStr (var, value) = var ++ "=" ++ valueToStr value
+    valueToStr (IntV n) = show n
+    valueToStr (BoolV b) = show b
+    sortedState = sortBy (\(var1, _) (var2, _) -> var1 `compare` var2) state
+
+
+-- createEmptyStore :: State
+createEmptyStore :: State
+createEmptyStore = []
+
+-- Test Assembler
 -- Examples:
 -- testAssembler [Push 10,Push 4,Push 3,Sub,Mult] == ("-10","")
 -- testAssembler [Fals,Push 3,Tru,Store "var",Store "a", Store "someVar"] == ("","a=3,someVar=False,var=True")
@@ -182,222 +304,26 @@ main = do
 -- If you test:
 -- testAssembler [Tru,Tru,Store "y", Fetch "x",Tru]
 -- You should get an exception with the string: "Run-time error"
-
 -- testAssembler [Push 10,Store "i",Push 1,Store "fact",Loop [Push 1,Fetch "i",Equ,Neg] [Fetch "i",Fetch "fact",Mult,Store "fact",Push 1,Fetch "i",Sub,Store "i"]] == ("","fact=3628800,i=1")
 
 
 
--- Part 2
-
-
--- Arithmetic expressions
-data Aexp = Var String | Num Integer | AddB Aexp Aexp | SubB Aexp Aexp | MultB Aexp Aexp
-    deriving Show
-
--- Boolean expressions
-data Bexp = TrueB | FalseB | Equal Aexp Aexp | NotEqual Aexp Aexp | LessThan Aexp Aexp | GreaterThan Aexp Aexp | AndB Bexp Bexp
-    deriving Show
-
--- Statements
-data Stm = Assign String Aexp | Sequence Stm Stm | If Bexp Stm Stm | While Bexp Stm
-    deriving Show
-
-
-compile :: [Stm] -> Code
-compile [] = []
-compile (x:xs) = case x of
-    Assign var aexp -> compA aexp ++ [Store var] ++ compile xs
-    Sequence stm1 stm2 -> compile [stm1] ++ compile [stm2] ++ compile xs
-    If bexp stm1 stm2 -> compB bexp ++ [Branch (compile [stm1]) (compile [stm2])] ++ compile xs
-    While bexp body -> [Loop (compB bexp) (compile [body])] ++ compile xs
-
-compA :: Aexp -> Code
-compA (Var var) = [Fetch var]
-compA (Num n) = [Push n]
-compA (AddB a1 a2) = compA a1 ++ compA a2 ++ [Add]
-compA (SubB a1 a2) = compA a1 ++ compA a2 ++ [Sub]
-compA (MultB a1 a2) = compA a1 ++ compA a2 ++ [Mult]
-
-compB :: Bexp -> Code
-compB TrueB = [Tru]
-compB FalseB = [Fals]
-compB (Equal a1 a2) = compA a1 ++ compA a2 ++ [Equ]
-compB (NotEqual a1 a2) = compA a1 ++ compA a2 ++ [Equ, Neg]
-compB (LessThan a1 a2) = compA a1 ++ compA a2 ++ [Le]
-compB (GreaterThan a1 a2) = compA a1 ++ compA a2 ++ [Le, Neg]
-compB (AndB b1 b2) = compB b1 ++ compB b2 ++ [And]
 
 
 
 
-
-
-
-
-
--- Parser for integer literals
-integer :: Parser Integer
-integer = read <$> many1 digit
-
--- Parser for variable names
-variable :: Parser String
-variable = many1 letter
-
--- Helper function for parsing expressions inside parentheses
-parens :: Parser Aexp
-parens = char '(' *> spaces *> aexp <* spaces <* char ')'
-
--- Parser for arithmetic expressions
-aexp :: Parser Aexp
-aexp = chainl1 term op
-
--- Parser for terms
-term :: Parser Aexp
-term = chainl1 factor op
-
--- Parser for factors
-factor :: Parser Aexp
-factor = parens <|> atom
-
--- Parser for atoms
-atom :: Parser Aexp
-atom = try (Var <$> variable) <|> (Num <$> integer)
-
--- Parser for addition and subtraction operations
-op :: Parser (Aexp -> Aexp -> Aexp)
-op = do
-  spaces
-  op <- (char '+' *> return AddB) <|> (char '-' *> return SubB) <|> (char '*' *> return MultB)
-  spaces
-  return op
-
--- Parse a string into an arithmetic expression
-parseAexp :: String -> Either ParseError Aexp
-parseAexp = parse (spaces *> aexp <* spaces <* eof) ""
-
--- Example usage:
--- parseAexp "2 + (3 * 4)"
--- parseAexp "x - (y + 2)"
--- parseAexp "2 + 4"
-
-
-
--- Boolean expressions
-bexp :: Parser Bexp
-bexp = try trueB <|> try falseB <|> try equalB <|> try notEqualB <|> try lessThanB <|> try greaterThanB <|> try andB
-
--- Parser for True boolean constant
-trueB :: Parser Bexp
-trueB = string "True" *> return TrueB
-
--- Parser for False boolean constant
-falseB :: Parser Bexp
-falseB = string "False" *> return FalseB
-
--- Parser for equality expressions
-equalB :: Parser Bexp
-equalB = do
-  a1 <- aexp
-  spaces
-  string "=="
-  spaces
-  Equal a1 <$> aexp
-
--- Parser for inequality expressions
-notEqualB :: Parser Bexp
-notEqualB = do
-  a1 <- aexp
-  spaces
-  string "!="
-  spaces
-  NotEqual a1 <$> aexp
-
--- Parser for less than expressions
-lessThanB :: Parser Bexp
-lessThanB = do
-  a1 <- aexp
-  spaces
-  string "<"
-  spaces
-  LessThan a1 <$> aexp
-
--- Parser for greater than expressions
-greaterThanB :: Parser Bexp
-greaterThanB = do
-  a1 <- aexp
-  spaces
-  string ">"
-  spaces
-  GreaterThan a1 <$> aexp
-
--- Parser for logical AND expressions
-andB :: Parser Bexp
-andB = do
-  b1 <- bexp
-  spaces
-  string "&&"
-  spaces
-  AndB b1 <$> bexp
-
-
--- Modified parser for statements
-stm :: Parser [Stm]
-stm = endBy1 singleStm (char ';' *> spaces)
-
--- Parser for a single statement
-singleStm :: Parser Stm
-singleStm = try assignStm <|> try ifStm <|> try whileStm
-
--- Parser for assignments
-assignStm :: Parser Stm
-assignStm = do
-  var <- variable
-  spaces
-  string ":="
-  spaces
-  Assign var <$> aexp
-
--- Parser for if statements
-ifStm :: Parser Stm
-ifStm = do
-  string "if"
-  spaces
-  bexp <- bexp
-  spaces
-  string "then"
-  spaces
-  stm1 <- singleStm
-  spaces
-  string "else"
-  spaces
-  If bexp stm1 <$> singleStm
-
--- Parser for while statements
-whileStm :: Parser Stm
-whileStm = do
-  string "while"
-  spaces
-  bexp <- bexp
-  spaces
-  string "do"
-  spaces
-  While bexp <$> singleStm
-
-
--- Parse a string into statements
-parseStm :: String -> [Stm]
-parseStm input = case parse (spaces *> stm <* eof) "" input of
-  Left err -> error $ "Parse error: " ++ show err
-  Right result -> result
-
+-- To help you test your assembler
+testAssembler :: Code -> (String, String)
+testAssembler code = (stack2Str stack, state2Str state)
+    where (_,stack,state) = run(code, createEmptyStack, createEmptyState)
 
 
 
 -- To help you test your parser
--- testParser :: String -> (String, String)
--- testParser programCode = (stack2Str stack, store2Str store)
---   where (_,stack,store) = run(compile (parse programCode), createEmptyStack, createEmptyStore)
-
+testParser :: String -> (String, String)
+testParser programCode = (stack2Str stack, store2Str store)
+    where (_,stack,store) = run(compile (parse programCode), createEmptyStack, createEmptyStore)
+-- Test Parser
 -- Examples:
 -- testParser "x := 5; x := x - 1;" == ("","x=4")
 -- testParser "if (not True and 2 <= 5 = 3 == 4) then x :=1; else y := 2;" == ("","y=2")
@@ -406,3 +332,40 @@ parseStm input = case parse (spaces *> stm <* eof) "" input of
 -- testParser "x := 42; if x <= 43 then x := 1; else x := 33; x := x+1; z := x+x;" == ("","x=2,z=4")
 -- testParser "x := 2; y := (x - 3)*(4 + 2*3); z := x +x*(2);" == ("","x=2,y=-10,z=6")
 -- testParser "i := 10; fact := 1; while (not(i == 1)) do (fact := fact * i; i := i - 1;);" == ("","fact=3628800,i=1")
+
+
+-- Examples
+main :: IO ()
+main = do
+
+    putStrLn "Test Assembler"
+    print $ testAssembler [Push 10, Push 4, Push 3, Sub, Mult]
+    print $ testAssembler [Fals, Push 3, Tru, Store "var", Store "a", Store "someVar"]
+    print $ testAssembler [Fals, Store "var", Fetch "var"]
+    print $ testAssembler [Push (-20), Tru, Fals]
+    print $ testAssembler [Push (-20), Tru, Tru, Neg]
+    print $ testAssembler [Push (-20), Tru, Tru, Neg, Equ]
+    print $ testAssembler [Push (-20), Push (-21), Le]
+    print $ testAssembler [Push 5, Store "x", Push 1, Fetch "x", Sub, Store "x"]
+    -- print $ ("Testando excecoes 1: ")
+    -- print $ testAssembler [Push 1, Push 2, And]
+    -- print $ ("Testando excecoes 2: ")
+    -- print $ testAssembler [Tru, Tru, Store "y", Fetch "x", Tru]
+    print $ testAssembler [Push 10,Store "i",Push 1,Store "fact",Loop [Push 1,Fetch "i",Equ,Neg] [Fetch "i",Fetch "fact",Mult,Store "fact",Push 1,Fetch "i",Sub,Store "i"]]
+
+    -- add new lines to separate the tests
+    putStrLn ""
+
+    putStrLn "Test Parser"
+    print $ testParser "x := 5; x := x - 1;" == ("", "x=4")
+    print $ testParser "if (not True and 2 <= 5 = 3 == 4) then x :=1; else y := 2;" == ("", "y=2")
+    print $ testParser "x := 42; if x <= 43 then x := 1; else (x := 33; x := x+1;)" == ("", "x=1")
+    print $ testParser "x := 42; if x <= 43 then x := 1; else x := 33; x := x+1;" == ("", "x=2")
+    print $ testParser "x := 42; if x <= 43 then x := 1; else x := 33; x := x+1; z := x+x;" == ("", "x=2,z=4")
+    print $ testParser "x := 2; y := (x - 3)*(4 + 2*3); z := x +x*(2);" == ("", "x=2,y=-10,z=6")
+    print $ testParser "i := 10; fact := 1; while (not(i == 1)) do (fact := fact * i; i := i - 1;);" == ("", "fact=3628800,i=1")
+
+
+    
+
+
