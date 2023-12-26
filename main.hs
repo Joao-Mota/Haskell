@@ -76,15 +76,16 @@ store variable stack (x:xs) | variable == fst x = (variable, head stack) : xs
                             | otherwise = x : store variable stack xs
 
 
-branch :: Code -> Code -> Stack -> State -> (Code, Stack, State)
-branch c1 c2 stack state =
+branch :: Code -> Code -> Stack -> State -> Code -> (Code, Stack, State)
+branch c1 c2 stack state rest =
   case stack of
-    BoolV True : xs -> (c1, xs, state)
-    BoolV False : xs -> (c2, xs, state)
+    BoolV True : xs -> run (c1 ++ rest, xs, state)
+    BoolV False : xs -> run (c2 ++ rest, xs, state)
     _ -> error "Run-time error"
 
-loop :: Code -> Code -> Stack -> State -> (Code, Stack, State)
-loop c1 c2 stack state = run (c1 ++ [Branch c2 [Loop c1 c2]], stack, state)
+loop :: Code -> Code -> Stack -> State -> Code -> (Code, Stack, State)
+loop c1 c2 stack state rest =
+  run (c1 ++ [Branch c2 [Loop c1 c2], Noop] ++ rest, stack, state)
 
 
 
@@ -133,8 +134,8 @@ run (x:xs, stack, state) = case x of
     Fetch a -> run (xs, fetch a stack state, state)
     Store a -> run (xs, tail stack, store a stack state)
     Noop -> run (xs, stack, state)
-    Branch c1 c2 -> run (branch c1 c2 stack state)
-    Loop c1 c2 -> run (xs, stack, state)
+    Branch c1 c2 -> run (c1, stack, state)
+    Loop c1 c2 -> run (c1 ++ [Branch c1 c2, Noop] ++ xs, stack, state)
 
 
 
