@@ -1,5 +1,6 @@
 import Data.List (intercalate, sortBy)
-
+import Text.Parsec hiding (State)
+import Text.Parsec.String (Parser)
 
 
 data Inst =
@@ -164,6 +165,212 @@ testAssembler code = (stack2Str stack, state2Str state)
 -- You should get an exception with the string: "Run-time error"
 
 -- testAssembler [Push 10,Store "i",Push 1,Store "fact",Loop [Push 1,Fetch "i",Equ,Neg] [Fetch "i",Fetch "fact",Mult,Store "fact",Push 1,Fetch "i",Sub,Store "i"]] == ("","fact=3628800,i=1")
+
+
+
+-- Part 2
+
+
+-- Arithmetic expressions
+data Aexp = Var String | Num Integer | AddB Aexp Aexp | SubB Aexp Aexp | MultB Aexp Aexp
+    deriving Show
+
+-- Boolean expressions
+data Bexp = TrueB | FalseB | Equal Aexp Aexp | NotEqual Aexp Aexp | LessThan Aexp Aexp | GreaterThan Aexp Aexp | AndB Bexp Bexp
+    deriving Show
+
+-- Statements
+data Stm = Assign String Aexp | Sequence Stm Stm | If Bexp Stm Stm | While Bexp Stm
+    deriving Show
+
+
+compile :: [Stm] -> Code
+compile [] = []
+compile (x:xs) = case x of
+    Assign var aexp -> compA aexp ++ [Store var] ++ compile xs
+    Sequence stm1 stm2 -> compile [stm1] ++ compile [stm2] ++ compile xs
+    If bexp stm1 stm2 -> compB bexp ++ [Branch (compile [stm1]) (compile [stm2])] ++ compile xs
+    While bexp body -> [Loop (compB bexp) (compile [body])] ++ compile xs
+
+compA :: Aexp -> Code
+compA (Var var) = [Fetch var]
+compA (Num n) = [Push n]
+compA (AddB a1 a2) = compA a1 ++ compA a2 ++ [Add]
+compA (SubB a1 a2) = compA a1 ++ compA a2 ++ [Sub]
+compA (MultB a1 a2) = compA a1 ++ compA a2 ++ [Mult]
+
+compB :: Bexp -> Code
+compB TrueB = [Tru]
+compB FalseB = [Fals]
+compB (Equal a1 a2) = compA a1 ++ compA a2 ++ [Equ]
+compB (NotEqual a1 a2) = compA a1 ++ compA a2 ++ [Equ, Neg]
+compB (LessThan a1 a2) = compA a1 ++ compA a2 ++ [Le]
+compB (GreaterThan a1 a2) = compA a1 ++ compA a2 ++ [Le, Neg]
+compB (AndB b1 b2) = compB b1 ++ compB b2 ++ [And]
+
+
+
+
+
+
+
+
+
+-- Parser for integer literals
+integer :: Parser Integer
+integer = read <$> many1 digit
+
+-- Parser for variable names
+variable :: Parser String
+variable = many1 letter
+
+-- Helper function for parsing expressions inside parentheses
+parens :: Parser Aexp
+parens = char '(' *> spaces *> aexp <* spaces <* char ')'
+
+-- Parser for arithmetic expressions
+aexp :: Parser Aexp
+aexp = chainl1 term op
+
+-- Parser for terms
+term :: Parser Aexp
+term = chainl1 factor op
+
+-- Parser for factors
+factor :: Parser Aexp
+factor = parens <|> atom
+
+-- Parser for atoms
+atom :: Parser Aexp
+atom = try (Var <$> variable) <|> (Num <$> integer)
+
+-- Parser for addition and subtraction operations
+op :: Parser (Aexp -> Aexp -> Aexp)
+op = do
+  spaces
+  op <- (char '+' *> return AddB) <|> (char '-' *> return SubB) <|> (char '*' *> return MultB)
+  spaces
+  return op
+
+-- Parse a string into an arithmetic expression
+parseAexp :: String -> Either ParseError Aexp
+parseAexp = parse (spaces *> aexp <* spaces <* eof) ""
+
+-- Example usage:
+-- parseAexp "2 + (3 * 4)"
+-- parseAexp "x - (y + 2)"
+-- parseAexp "2 + 4"
+
+
+
+-- Boolean expressions
+bexp :: Parser Bexp
+bexp = try trueB <|> try falseB <|> try equalB <|> try notEqualB <|> try lessThanB <|> try greaterThanB <|> try andB
+
+-- Parser for True boolean constant
+trueB :: Parser Bexp
+trueB = string "True" *> return TrueB
+
+-- Parser for False boolean constant
+falseB :: Parser Bexp
+falseB = string "False" *> return FalseB
+
+-- Parser for equality expressions
+equalB :: Parser Bexp
+equalB = do
+  a1 <- aexp
+  spaces
+  string "=="
+  spaces
+  Equal a1 <$> aexp
+
+-- Parser for inequality expressions
+notEqualB :: Parser Bexp
+notEqualB = do
+  a1 <- aexp
+  spaces
+  string "!="
+  spaces
+  NotEqual a1 <$> aexp
+
+-- Parser for less than expressions
+lessThanB :: Parser Bexp
+lessThanB = do
+  a1 <- aexp
+  spaces
+  string "<"
+  spaces
+  LessThan a1 <$> aexp
+
+-- Parser for greater than expressions
+greaterThanB :: Parser Bexp
+greaterThanB = do
+  a1 <- aexp
+  spaces
+  string ">"
+  spaces
+  GreaterThan a1 <$> aexp
+
+-- Parser for logical AND expressions
+andB :: Parser Bexp
+andB = do
+  b1 <- bexp
+  spaces
+  string "&&"
+  spaces
+  AndB b1 <$> bexp
+
+
+-- Modified parser for statements
+stm :: Parser [Stm]
+stm = endBy1 singleStm (char ';' *> spaces)
+
+-- Parser for a single statement
+singleStm :: Parser Stm
+singleStm = try assignStm <|> try ifStm <|> try whileStm
+
+-- Parser for assignments
+assignStm :: Parser Stm
+assignStm = do
+  var <- variable
+  spaces
+  string ":="
+  spaces
+  Assign var <$> aexp
+
+-- Parser for if statements
+ifStm :: Parser Stm
+ifStm = do
+  string "if"
+  spaces
+  bexp <- bexp
+  spaces
+  string "then"
+  spaces
+  stm1 <- singleStm
+  spaces
+  string "else"
+  spaces
+  If bexp stm1 <$> singleStm
+
+-- Parser for while statements
+whileStm :: Parser Stm
+whileStm = do
+  string "while"
+  spaces
+  bexp <- bexp
+  spaces
+  string "do"
+  spaces
+  While bexp <$> singleStm
+
+
+-- Parse a string into statements
+parseStm :: String -> [Stm]
+parseStm input = case parse (spaces *> stm <* eof) "" input of
+  Left err -> error $ "Parse error: " ++ show err
+  Right result -> result
+
 
 
 
