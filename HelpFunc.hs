@@ -1,7 +1,6 @@
 -- PFL 2023/24 - Haskell practical assignment quickstart
 -- Updated on 15/12/2023
 
-module HelpFunc where
 
 
 -- Part 1
