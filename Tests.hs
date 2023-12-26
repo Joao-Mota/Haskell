@@ -1,34 +1,13 @@
--- PFL 2023/24 - Haskell practical assignment quickstart
--- Updated on 15/12/2023
+module Tests where
 
--- Part 1
+import Compiler
 
--- Do not modify our definition of Inst and Code
-data Inst =
-  Push Integer | Add | Mult | Sub | Tru | Fals | Equ | Le | And | Neg | Fetch String | Store String | Noop |
-  Branch Code Code | Loop Code Code
-  deriving Show
-type Code = [Inst]
 
--- createEmptyStack :: Stack
-createEmptyStack = undefined -- TODO, Uncomment the function signature after defining Stack
-
--- stack2Str :: Stack -> String
-stack2Str = undefined -- TODO, Uncomment all the other function type declarations as you implement them
-
--- createEmptyState :: State
-createEmptyState = undefined -- TODO, Uncomment the function signature after defining State
-
--- state2Str :: State -> String
-state2Str = undefined -- TODO
-
--- run :: (Code, Stack, State) -> (Code, Stack, State)
-run = undefined -- TODO
 
 -- To help you test your assembler
-testAssembler :: Code -> (String, String)
-testAssembler code = (stack2Str stack, state2Str state)
-  where (_,stack,state) = run(code, createEmptyStack, createEmptyState)
+-- testAssembler :: Code -> (String, String)
+-- testAssembler code = (stack2Str stack, state2Str state)
+--   where (_,stack,state) = run(code, createEmptyStack, createEmptyState)
 
 -- Examples:
 -- testAssembler [Push 10,Push 4,Push 3,Sub,Mult] == ("-10","")
@@ -49,29 +28,10 @@ testAssembler code = (stack2Str stack, state2Str state)
 
 
 
-
-
-
--- Part 2
-
--- TODO: Define the Values Aexp, Bexp, Stm and Program
-
--- compA :: Aexp -> Code
-compA = undefined -- TODO
-
--- compB :: Bexp -> Code
-compB = undefined -- TODO
-
--- compile :: Program -> Code
-compile = undefined -- TODO
-
--- parse :: String -> Program
-parse = undefined -- TODO
-
 -- To help you test your parser
-testParser :: String -> (String, String)
-testParser programCode = (stack2Str stack, store2Str store)
-  where (_,stack,store) = run(compile (parse programCode), createEmptyStack, createEmptyStore)
+-- testParser :: String -> (String, String)
+-- testParser programCode = (stack2Str stack, store2Str store)
+--   where (_,stack,store) = run(compile (parse programCode), createEmptyStack, createEmptyStore)
 
 -- Examples:
 -- testParser "x := 5; x := x - 1;" == ("","x=4")
