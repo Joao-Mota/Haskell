@@ -80,16 +80,16 @@ store variable stack (x:xs) | variable == fst x = (variable, head stack) : xs
 branch :: Code -> Code -> Stack -> State -> Code -> (Code, Stack, State)
 branch c1 c2 stack state rest =
   case stack of
-    BoolV True : xs -> run (c1 ++ rest, xs, state)
-    BoolV False : xs -> run (c2 ++ rest, xs, state)
+    (BoolV True : xs) -> run (c1 ++ rest, xs, state)
+    (BoolV False : xs) -> run (c2 ++ rest, xs, state)
     _ -> error "Run-time error"
 
 loop :: Code -> Code -> Stack -> State -> Code -> (Code, Stack, State)
-loop c1 c2 stack state rest =
-  run (c1 ++ [Branch c2 [Loop c1 c2], Noop] ++ rest, stack, state)
+loop c1 c2 stack state rest = run (c1 ++ [Branch (c2 ++ [Loop c1 c2]) [Noop]] ++ rest, stack, state)
 
 
 
+-- Assembler
 stack2Str :: Stack -> String
 stack2Str [] = ""
 stack2Str [x] = case x of
@@ -135,9 +135,8 @@ run (x:xs, stack, state) = case x of
     Fetch a -> run (xs, fetch a stack state, state)
     Store a -> run (xs, tail stack, store a stack state)
     Noop -> run (xs, stack, state)
-    Branch c1 c2 -> run (c1, stack, state)
-    Loop c1 c2 -> run (c1 ++ [Branch c1 c2, Noop] ++ xs, stack, state)
-
+    Branch c1 c2 -> branch c1 c2 stack state xs
+    Loop c1 c2 -> loop c1 c2 stack state xs
 
 
 
@@ -147,6 +146,26 @@ run (x:xs, stack, state) = case x of
 testAssembler :: Code -> (String, String)
 testAssembler code = (stack2Str stack, state2Str state)
     where (_,stack,state) = run(code, createEmptyStack, createEmptyState)
+
+
+-- Examples
+main :: IO ()
+main = do
+    print $ testAssembler [Push 10, Push 4, Push 3, Sub, Mult]
+    print $ testAssembler [Fals, Push 3, Tru, Store "var", Store "a", Store "someVar"]
+    print $ testAssembler [Fals, Store "var", Fetch "var"]
+    print $ testAssembler [Push (-20), Tru, Fals]
+    print $ testAssembler [Push (-20), Tru, Tru, Neg]
+    print $ testAssembler [Push (-20), Tru, Tru, Neg, Equ]
+    print $ testAssembler [Push (-20), Push (-21), Le]
+    print $ testAssembler [Push 5, Store "x", Push 1, Fetch "x", Sub, Store "x"]
+    -- print $ ("Testando excecoes 1: ")
+    -- print $ testAssembler [Push 1, Push 2, And]
+    -- print $ ("Testando excecoes 2: ")
+    -- print $ testAssembler [Tru, Tru, Store "y", Fetch "x", Tru]
+    print $ testAssembler [Push 10,Store "i",Push 1,Store "fact",Loop [Push 1,Fetch "i",Equ,Neg] [Fetch "i",Fetch "fact",Mult,Store "fact",Push 1,Fetch "i",Sub,Store "i"]]
+
+
 
 -- Examples:
 -- testAssembler [Push 10,Push 4,Push 3,Sub,Mult] == ("-10","")
