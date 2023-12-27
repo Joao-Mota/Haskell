@@ -163,6 +163,7 @@ data Bexp =
   FalseB |
   NotEq Bexp |
   EqP Aexp Aexp |
+  EqBool Bexp Bexp |
   LeP Aexp Aexp |
   AndB Bexp Bexp
   deriving Show
@@ -193,6 +194,7 @@ compB (NotEq e) = compB e ++ [Neg]
 compB (EqP e1 e2) = compA e1 ++ compA e2 ++ [Equ]
 compB (LeP e1 e2) = compA e1 ++ compA e2 ++ [Le]
 compB (AndB e1 e2) = compB e1 ++ compB e2 ++ [And]
+compB (EqBool e1 e2) = compB e1 ++ compB e2 ++ [Equ]
 
 
 
@@ -213,16 +215,16 @@ compSs (stmt:rest) = compS stmt ++ compSs rest
 
 
 
--- lexer :: String -> [String]
+
 lexer :: String -> [String]
 lexer = words . concatMap (\c -> if c `elem` ";()" then [' ', c, ' '] else [c])
 
--- parseProgram :: [String] -> ([Stm], [String])
+
 parseProgram :: [String] -> ([Stm], [String])
 parseProgram [] = ([], [])
 parseProgram ("if":rest) =
   let (condition, rest1) = parseBexp rest
-      (thenBranch, rest2) = parseProgram rest1
+      (thenBranch, rest2) = trace (head rest1) parseProgram rest1
       (elseBranch, rest3) = parseProgram rest2
   in ([If condition thenBranch elseBranch], rest3)
 parseProgram ("while":rest) =
@@ -262,7 +264,7 @@ parseStm ("while":rest) =
 parseStm (var:":=":rest) =
   let (expression, rest1) = parseAexp rest
   in (Assign var expression, rest1)
-parseStm _ = error "Parse error: invalid statement"
+parseStm rest = error "Parse error: invalid statement"
 
 
 
@@ -275,8 +277,6 @@ parse input =
 
 
 
-
--- parseVar :: String -> [String] -> (Aexp, [String])
 parseVar :: String -> [String] -> (Aexp, [String])
 parseVar var rest =
   case rest of
@@ -284,13 +284,14 @@ parseVar var rest =
       (SubP (Var var) (Num (read num)), rest1)
     _ -> (Var var, rest)
 
--- parseAexp :: [String] -> (Aexp, [String])
+
 parseAexp :: [String] -> (Aexp, [String])
 parseAexp [] = error "Parse error: unexpected end of input in arithmetic expression"
 parseAexp ("(":rest) =
   let (e, rest1) = parseAexp rest
   in case rest1 of
        (")":rest2) -> (e, rest2)
+       (e2:rest2) -> parseAexp (e2:rest2)
        _ -> error "Parse error: missing ')'"
 parseAexp (x:rest)
   | all isDigit x =
@@ -300,7 +301,7 @@ parseAexp (x:rest)
   | isLower (head x) =
     let (varExp, rest1) = parseVar x rest
     in case rest1 of
-         (op:rest2) | op `elem` ["+", "-", "*", "/"] ->
+         (op:rest2) | op `elem` ["+", "-", "*"] ->
            let (nextExp, rest3) = parseAexp rest2
                binOp = case op of
                  "+" -> AddP
@@ -313,22 +314,28 @@ parseAexp (x:rest)
 
 
 
-
-
-
 -- parseBexp :: [String] -> (Bexp, [String])
 parseBexp :: [String] -> (Bexp, [String])
 parseBexp ("not":rest) =
   let (b, rest1) = parseBexp rest
   in (NotEq b, rest1)
-parseBexp ("true":rest) = (TrueB, rest)
-parseBexp ("false":rest) = (FalseB, rest)
+parseBexp ("True":rest) = (TrueB, rest)
+parseBexp ("False":rest) = (FalseB, rest)
 parseBexp ("and":rest) =
   let (e1, rest1) = parseBexp rest
       (e2, rest2) = parseBexp rest1
   in (AndB e1 e2, rest2)
-parseBexp rest =
-  let (e1, rest1) = parseAexp rest
+parseBexp ("(":rest) =
+  let (e, rest1) = parseBexp rest
+  in case rest1 of
+       (")":rest2) -> (e, rest2)
+       (e2:rest2) -> parseBexp (e2:rest2)
+       _ -> error "Parse error: missing ')'"
+parseBexp (")":rest) =
+  let (e, rest1) = parseBexp rest
+  in parseBexp rest
+parseBexp input =
+  let (e1, rest1) = parseAexp input
   in case rest1 of
        ("==":r) ->
          let (e2, rest2) = parseAexp r
@@ -336,7 +343,8 @@ parseBexp rest =
        ("<=":r) ->
          let (e2, rest2) = parseAexp r
          in (LeP e1 e2, rest2)
-       _ -> error "Parse error: invalid boolean expression"
+       _ -> error  "Parse error: invalid boolean expression"
+
 
 
 
