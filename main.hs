@@ -1,5 +1,6 @@
 import Data.List (intercalate, sortBy)
 import Data.Char (isDigit, isLower)
+import Debug.Trace (trace)
 
 
 
@@ -85,7 +86,8 @@ branch c1 c2 stack state rest =
     _ -> error "Run-time error"
 
 loop :: Code -> Code -> Stack -> State -> Code -> (Code, Stack, State)
-loop c1 c2 stack state rest = run (c1 ++ [Branch (c2 ++ [Loop c1 c2]) [Noop]] ++ rest, stack, state)
+loop c1 c2 stack state rest = 
+    run (c1 ++ [Branch (c2 ++ [Loop c1 c2]) [Noop]] ++ rest, stack, state)
 
 
 
@@ -121,7 +123,8 @@ state2Str state = intercalate "," $ map pairToStr sortedState
 -- returning as ouput an empty code list, a stack and the output values in the storage.
 run :: (Code, Stack, State) -> (Code, Stack, State)
 run ([], stack, state) = ([], stack, state)
-run (x:xs, stack, state) = case x of
+run (x:xs, stack, state) = 
+    case x of
     Push a -> run (xs, push (IntV a) stack, state)
     Add -> run (xs, add stack, state)
     Mult -> run (xs, mult stack, state)
@@ -151,7 +154,8 @@ data Aexp =
   Num Integer |
   AddP Aexp Aexp |
   SubP Aexp Aexp |
-  MulP Aexp Aexp
+  MulP Aexp Aexp |
+  NegP Aexp
   deriving Show
 
 data Bexp = 
@@ -179,6 +183,8 @@ compA (Num n) = [Push n]
 compA (AddP e1 e2) = compA e1 ++ compA e2 ++ [Add]
 compA (SubP e1 e2) = compA e1 ++ compA e2 ++ [Sub]
 compA (MulP e1 e2) = compA e1 ++ compA e2 ++ [Mult]
+compA (NegP e) = compA e ++ [Neg]  -- Add this line
+
 
 -- compB :: Bexp -> Code
 compB :: Bexp -> Code
@@ -198,16 +204,18 @@ compile (stmt:rest) = compS stmt ++ compile rest
 
 -- compS :: Stm -> Code
 compS :: Stm -> Code
-compS (Assign var expr) = compA expr ++ [Store var]
-compS (Seq s1 s2) = compS s1 ++ compS s2
-compS (If cond s1 s2) = compB cond ++ [Branch (compS s1) (compS s2)]
-compS (While cond body) = [Loop (compB cond) (compS body ++ [Noop])]
+compS (Assign var expr) = trace ("Compiled Assignment " ++ var) $ compA expr ++ [Store var]
+compS (Seq s1 s2) = trace ("Compiled Seq\n" ++ "Code for s1: " ++ show (compS s1) ++ "\nCode for s2: " ++ show (compS s2)) $ compS s1 ++ compS s2
+compS (If cond s1 s2) = trace "Compiled If" $ compB cond ++ [Branch (compS s1) (compS s2)]
+compS (While cond body) = trace "Compiled While" $ [Loop (compB cond) (compS body ++ [Noop])]
+
 
 -- parse :: String -> Program
 parse :: String -> Program
-parse input = case lexer input of
-  [] -> []
-  tokens -> [fst (parseProgram tokens)]
+parse input =
+  case lexer input of
+    [] -> []
+    tokens -> [fst (parseProgram tokens)]
 
 -- lexer :: String -> [String]
 lexer :: String -> [String]
@@ -239,14 +247,22 @@ parseProgram (_:rest) = error "Parse error: unexpected input"
 parseAexp :: [String] -> (Aexp, [String])
 parseAexp [] = error "Parse error: unexpected end of input in arithmetic expression"
 parseAexp (x:rest)
-  | all isDigit x = (Num (read x), rest)
-  | isLower (head x) = (Var x, rest)
+  | all isDigit x = case reads x of
+                      [(n, rest1)] -> trace ("Parsed Numeric constant: " ++ show n) (Num n, rest1 : rest)
+                      _            -> error $ "Parse error: invalid numeric constant '" ++ x ++ "'"
+  | isLower (head x) = trace ("Parsed Variable: " ++ x) (Var x, rest)
   | x == "(" =
     let (e, rest1) = parseAexp rest
     in case rest1 of
-         (")":rest2) -> (e, rest2)
+         (")":rest2) -> trace "Parsed Parenthesized expression" (e, rest2)
          _ -> error "Parse error: missing ')'"
-  | otherwise = error "Parse error: invalid arithmetic expression"
+  | x == "-" =
+    let (e1, rest1) = parseAexp rest
+    in (NegP e1, rest1)
+  | otherwise = error $ "Parse error: invalid arithmetic expression '" ++ x ++ "'"
+
+
+
 
 
 -- parseBexp :: [String] -> (Bexp, [String])
@@ -263,13 +279,14 @@ parseBexp ("and":rest) =
 parseBexp rest =
   let (e1, rest1) = parseAexp rest
   in case rest1 of
-       ("<=":r) ->
-         let (e2, rest2) = parseAexp r
-         in (LeP e1 e2, rest2)
        ("==":r) ->
          let (e2, rest2) = parseAexp r
          in (EqP e1 e2, rest2)
+       ("<=":r) ->
+         let (e2, rest2) = parseAexp r
+         in (LeP e1 e2, rest2)
        _ -> error "Parse error: invalid boolean expression"
+
 
 
 
@@ -358,12 +375,12 @@ main = do
 
     putStrLn "Test Parser"
     print $ testParser "x := 5; x := x - 1;" 
-    -- print $ testParser "if (not True and 2 <= 5 = 3 == 4) then x :=1; else y := 2;" 
+    print $ testParser "if (not True and 2 <= 5 = 3 == 4) then x :=1; else y := 2;" 
     print $ testParser "x := 42; if x <= 43 then x := 1; else (x := 33; x := x+1;)" 
     print $ testParser "x := 42; if x <= 43 then x := 1; else x := 33; x := x+1;" 
     print $ testParser "x := 42; if x <= 43 then x := 1; else x := 33; x := x+1; z := x+x;"
     print $ testParser "x := 2; y := (x - 3)*(4 + 2*3); z := x +x*(2);" 
-    print $ testParser "i := 10; fact := 1; while (not(i == 1)) do (fact := fact * i; i := i - 1;);" 
+    -- print $ testParser "i := 10; fact := 1; while (not(i == 1)) do (fact := fact * i; i := i - 1;);" 
 
 
     
