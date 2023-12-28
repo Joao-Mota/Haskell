@@ -2,6 +2,7 @@ import Data.List (intercalate, sortBy)
 import Text.Parsec ((<|>), char, digit, lower, many1, spaces, string, between, try, eof, letter, chainl1, endBy1)
 import Text.Parsec.String (Parser)
 import qualified Text.Parsec as P
+import Debug.Trace
 
 
 data Inst =
@@ -177,7 +178,7 @@ data Aexp = Var String | Num Integer | AddB Aexp Aexp | SubB Aexp Aexp | MultB A
     deriving Show
 
 -- Boolean expressions
-data Bexp = TrueB | FalseB | EqualA Aexp Aexp | NotEqualA Aexp Aexp | EqualB Bexp Bexp | NotEqualB Bexp Bexp | LessThan Aexp Aexp | GreaterThan Aexp Aexp | AndB Bexp Bexp | NotB Bexp
+data Bexp = TrueB | FalseB | EqualA Aexp Aexp | NotEqualA Aexp Aexp | EqualB Bexp Bexp | NotEqualB Bexp Bexp | LessThan Aexp Aexp | GreaterThan Aexp Aexp | AndB Bexp Bexp | NotB Bexp | LessThanB Bexp Bexp | GreaterThanB Bexp Bexp
     deriving Show
 
 -- Statements
@@ -211,6 +212,8 @@ compB (LessThan a1 a2) = compA a1 ++ compA a2 ++ [Le]
 compB (GreaterThan a1 a2) = compA a1 ++ compA a2 ++ [Le, Neg]
 compB (AndB b1 b2) = compB b1 ++ compB b2 ++ [And]
 compB (NotB b) = compB b ++ [Neg]
+compB (LessThanB b1 b2) = compB b1 ++ compB b2 ++ [Le]
+compB (GreaterThanB b1 b2) = compB b1 ++ compB b2 ++ [Le, Neg]
 
 
 
@@ -256,15 +259,25 @@ parseAexp :: String -> Either P.ParseError Aexp
 parseAexp = P.parse (spaces *> aexp <* spaces <* eof) ""
 -- parseAexp "2 + (3 * 4)"
 
--- Parser for boolean expressions
+
 bexp :: Parser Bexp
 bexp = chainl1 termB opB
 
 opB :: Parser (Bexp -> Bexp -> Bexp)
-opB = spaces >> return AndB
+opB = do
+  spaces
+  op <- (string "&&" *> return AndB)
+        <|> (string "==" *> return EqualB)
+        <|> (string "!=" *> return NotEqualB)
+        <|> (string "<=" *> return LessThanB)
+        <|> (string ">=" *> return GreaterThanB)
+  spaces
+  return op
+
 
 termB :: Parser Bexp
 termB = chainl1 factorB (spaces >> return AndB)
+
 
 factorB :: Parser Bexp
 factorB = parensB <|> atomB
@@ -272,16 +285,17 @@ factorB = parensB <|> atomB
 parensB :: Parser Bexp
 parensB = char '(' *> spaces *> bexp <* spaces <* char ')'
 
-atomB :: Parser Bexp
-atomB = try (TrueB <$ string "True") <|>
-        (FalseB <$ string "False") <|>
-        try (EqualA <$> aexp <* string "==" <*> aexp) <|>
-        try (NotEqualA <$> aexp <* string "!=" <*> aexp) <|>
-        try (LessThan <$> aexp <* string "<" <*> aexp) <|>
-        try (GreaterThan <$> aexp <* string ">" <*> aexp) <|>
-        try (AndB <$> bexp <* string "&&" <*> bexp) <|>
-        try (NotB <$ string "not" <*> bexp)
 
+atomB :: Parser Bexp
+atomB =
+  try (TrueB <$ string "True") <|>
+  try (FalseB <$ string "False") <|>
+  try equalB <|>
+  try notEqualB <|>
+  try lessThanB <|>
+  try greaterThanB <|>
+  try andB <|>
+  try (NotB <$ string "not" <*> bexp)
 
 
 -- Parser for NOT expressions
@@ -304,7 +318,7 @@ trueB = string "True" *> return TrueB
 falseB :: Parser Bexp
 falseB = string "False" *> return FalseB
 
--- Parser for equality expressions
+
 equalB :: Parser Bexp
 equalB = do
   a1 <- aexp
@@ -313,7 +327,6 @@ equalB = do
   spaces
   EqualA a1 <$> aexp
 
--- Parser for inequality expressions
 notEqualB :: Parser Bexp
 notEqualB = do
   a1 <- aexp
@@ -322,7 +335,6 @@ notEqualB = do
   spaces
   NotEqualA a1 <$> aexp
 
--- Parser for less than expressions
 lessThanB :: Parser Bexp
 lessThanB = do
   a1 <- aexp
@@ -331,7 +343,6 @@ lessThanB = do
   spaces
   LessThan a1 <$> aexp
 
--- Parser for greater than expressions
 greaterThanB :: Parser Bexp
 greaterThanB = do
   a1 <- aexp
@@ -340,7 +351,6 @@ greaterThanB = do
   spaces
   GreaterThan a1 <$> aexp
 
--- Parser for logical AND expressions
 andB :: Parser Bexp
 andB = do
   b1 <- bexp
@@ -361,26 +371,34 @@ singleStm = try assignStm <|> try ifStm <|> try whileStm
 -- Parser for assignments
 assignStm :: Parser Stm
 assignStm = do
+  trace "entrou assignStm" $ return ()
   var <- variable
   spaces
   string ":="
   spaces
   Assign var <$> aexp
 
--- Parser for if statements
 ifStm :: Parser Stm
 ifStm = do
+  trace "entrou if" $ return ()
   string "if"
   spaces
   cond <- bexp
+  trace ("Condition: " ++ show cond) $ return ()  -- Print the condition
   spaces
   string "then"
   spaces
   stm1 <- singleStm
+  trace ("Then branch: " ++ show stm1) $ return ()  -- Print the then branch
   spaces
   string "else"
   spaces
-  If cond stm1 <$> singleStm
+  elseBranch <- singleStm
+  trace ("Else branch: " ++ show elseBranch) $ return ()  -- Print the else branch
+  return $ If cond stm1 elseBranch
+
+
+
 
 
 -- Parser for while statements
