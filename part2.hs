@@ -174,20 +174,23 @@ compB (NotBexp b) = compB b ++ [Neg]
 
 compile :: [ImperativeStm] -> Code
 compile [] = []
-compile (stm:stmts) = case stm of
-  AssignStm var aexp -> compA aexp ++ [Store var] ++ compile stmts
-  SeqStm stms -> compile stms ++ compile stmts
-  IfStm bexp stm1 stm2 ->
-    let
-      trueBranch = compile stm1
-      falseBranch = compile stm2
-    in
-      compB bexp ++ [Branch trueBranch falseBranch] ++ compile stmts
-  WhileStm bexp stm' ->
-    let
-      loopBody = compile stm' ++ [Noop]
-    in
-      [Loop (compB bexp) loopBody] ++ compile stmts
+compile (stm:stmts) =
+  case stm of
+    AssignStm var aexp -> compA aexp ++ [Store var] ++ compile stmts
+    SeqStm stms -> compile stms ++ compile stmts  -- Modify this line
+    IfStm bexp stm1 stm2 ->
+      let
+        trueBranch = compile stm1
+        falseBranch = compile stm2
+      in
+        compB bexp ++ [Branch trueBranch falseBranch] ++ compile stmts
+    WhileStm bexp stm' ->
+      let
+        loopBody = compile stm' ++ [Noop]
+      in
+        [Loop (compB bexp) loopBody] ++ compile stmts
+
+
 
 
 lexer :: String -> IO [String]
@@ -196,12 +199,18 @@ lexer input = do
   putStrLn $ "Tokens: " ++ show tokens
   return tokens
   where
+    fixSymbols :: Char -> String
     fixSymbols c
-        | c `elem` "+-*/()" = [' ', c, ' ']
-        | c == ';' = "; "
+        | c `elem` "+-*/()=" = [' ', c, ' ']
+        | c == ';' = [';', ' ']
         | isAlphaNum c || c == '_' = [c]
         | isSpace c = []
-        | otherwise = [c]
+        | otherwise = error $ "Unexpected character: " ++ [c]
+
+
+
+
+
 
 
 aexpParser :: Parser ImperativeAexp
@@ -249,16 +258,20 @@ bexpParser = P.choice
   ]
 
 stmParser :: Parser [ImperativeStm]
-stmParser = P.sepBy1 statement (symbol ";")
+stmParser = P.choice
+  [ P.try (P.sepBy1 statement (symbol ";")) <|> pure []  -- Allow zero or more statements
+  ]
+
 
 
 statement :: Parser ImperativeStm
 statement = P.choice
   [ AssignStm <$> identifier <* symbol ":=" <*> aexpParser <* symbol ";"
-  , SeqStm <$> stmParser
+  , SeqStm <$> P.sepBy statement (symbol ";")
   , IfStm <$ symbol "if" <*> bexpParser <* symbol "then" <*> stmParser <* symbol "else" <*> stmParser
   , WhileStm <$ symbol "while" <*> bexpParser <* symbol "do" <*> stmParser
   ]
+
 
 
 identifier :: Parser String
@@ -288,8 +301,9 @@ symbol s = P.try (P.string s <* P.spaces)
 parse :: String -> [ImperativeStm]
 parse input =
     case P.parse stmParser "" input of
-        Left err -> error $ show err
-        Right result -> result
+        Left err -> trace ("Parse error: " ++ show err) $ error $ "Parse error: " ++ show err
+        Right result -> trace ("Parsed statements: " ++ show result) result
+
 
 
 
@@ -374,6 +388,10 @@ main = do
     putStrLn "Teste 1: "
     print $ testParser "x := 5; x := x - 1;"
     putStrLn ""
+
+    let (_, stack, state) = run(compile (parse "x := 5; x := x - 1;"), createEmptyStack, createEmptyState)
+    putStrLn $ "Stack: " ++ stack2Str stack
+    putStrLn $ "State: " ++ state2Str state
 
     putStrLn "Teste 2: "
     print $ testParser "x := 0 - 2;"
