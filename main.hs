@@ -276,6 +276,12 @@ parse input =
     tokens -> let (parsedProgram, _) = parseProgram tokens in parsedProgram
 
 
+parseVar :: String -> [String] -> (Aexp, [String])
+parseVar var rest =
+  case rest of
+    ("-":num:rest1) | all isDigit num ->
+      (SubP (Var var) (Num (read num)), rest1)
+    _ -> (Var var, rest)
 
 parseVar :: String -> [String] -> (Aexp, [String])
 parseVar var rest =
@@ -439,9 +445,8 @@ main = do
     print $ testParser "x := 42; if x <= 43 then x := 1; else x := 33; x := x+1;"
     print $ testParser "x := 42; if x <= 43 then x := 1; else x := 33; x := x+1; z := x+x;"
     print $ testParser "x := 2; y := (x - 3)*(4 + 2*3); z := x +x*(2);"
+
     -- print $ testParser "i := 10; fact := 1; while (not(i == 1)) do (fact := fact * i; i := i - 1;);" 
 
-
-
-
+    -- print $ testParser "i := 10; fact := 1; while (not(i == 1)) do (fact := fact * i; i := i - 1;);" 
 
