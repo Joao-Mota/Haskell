@@ -86,7 +86,7 @@ branch c1 c2 stack state rest =
     _ -> error "Run-time error"
 
 loop :: Code -> Code -> Stack -> State -> Code -> (Code, Stack, State)
-loop c1 c2 stack state rest = 
+loop c1 c2 stack state rest =
     run (c1 ++ [Branch (c2 ++ [Loop c1 c2]) [Noop]] ++ rest, stack, state)
 
 
@@ -123,7 +123,7 @@ state2Str state = intercalate "," $ map pairToStr sortedState
 -- returning as ouput an empty code list, a stack and the output values in the storage.
 run :: (Code, Stack, State) -> (Code, Stack, State)
 run ([], stack, state) = ([], stack, state)
-run (x:xs, stack, state) = 
+run (x:xs, stack, state) =
     case x of
     Push a -> run (xs, push (IntV a) stack, state)
     Add -> run (xs, add stack, state)
@@ -149,7 +149,7 @@ run (x:xs, stack, state) =
 
 -- TODO: Define the Values Aexp, Bexp, Stm, and Program
 
-data Aexp = 
+data Aexp =
   Var String |
   Num Integer |
   AddP Aexp Aexp |
@@ -158,20 +158,20 @@ data Aexp =
   NegP Aexp
   deriving Show
 
-data Bexp = 
+data Bexp =
   TrueB |
   FalseB |
   NotEq Bexp |
   EqP Aexp Aexp |
+  EqBool Bexp Bexp |
   LeP Aexp Aexp |
   AndB Bexp Bexp
   deriving Show
 
-data Stm = 
+data Stm =
   Assign String Aexp |
-  Seq Stm Stm |
-  If Bexp Stm Stm |
-  While Bexp Stm
+  If Bexp [Stm] [Stm] |
+  While Bexp [Stm]
   deriving Show
 
 type Program = [Stm]
@@ -181,7 +181,7 @@ compA :: Aexp -> Code
 compA (Var x) = [Fetch x]
 compA (Num n) = [Push n]
 compA (AddP e1 e2) = compA e1 ++ compA e2 ++ [Add]
-compA (SubP e1 e2) = compA e1 ++ compA e2 ++ [Sub]
+compA (SubP e1 e2) = compA e2 ++ compA e1 ++ [Sub]
 compA (MulP e1 e2) = compA e1 ++ compA e2 ++ [Mult]
 compA (NegP e) = compA e ++ [Neg]  -- Add this line
 
@@ -194,74 +194,123 @@ compB (NotEq e) = compB e ++ [Neg]
 compB (EqP e1 e2) = compA e1 ++ compA e2 ++ [Equ]
 compB (LeP e1 e2) = compA e1 ++ compA e2 ++ [Le]
 compB (AndB e1 e2) = compB e1 ++ compB e2 ++ [And]
+compB (EqBool e1 e2) = compB e1 ++ compB e2 ++ [Equ]
 
 
 
 -- compile :: Program -> Code
 compile :: Program -> Code
-compile [] = []
-compile (stmt:rest) = compS stmt ++ compile rest
+compile = concatMap compS
 
 -- compS :: Stm -> Code
 compS :: Stm -> Code
-compS (Assign var expr) = trace ("Compiled Assignment " ++ var) $ compA expr ++ [Store var]
-compS (Seq s1 s2) = trace ("Compiled Seq\n" ++ "Code for s1: " ++ show (compS s1) ++ "\nCode for s2: " ++ show (compS s2)) $ compS s1 ++ compS s2
-compS (If cond s1 s2) = trace "Compiled If" $ compB cond ++ [Branch (compS s1) (compS s2)]
-compS (While cond body) = trace "Compiled While" $ [Loop (compB cond) (compS body ++ [Noop])]
+compS (Assign var expr) = compA expr ++ [Store var]
+compS (If cond s1 s2) = compB cond ++ [Branch (compSs s1) (compSs s2)]
+compS (While cond body) = [Loop (compB cond) (compSs body ++ [Noop])]
+
+-- compSs :: [Stm] -> Code
+compSs :: [Stm] -> Code
+compSs [] = []
+compSs (stmt:rest) = compS stmt ++ compSs rest
 
 
--- parse :: String -> Program
+
+
+lexer :: String -> [String]
+lexer = words . concatMap (\c -> if c `elem` ";()" then [' ', c, ' '] else [c])
+
+
+parseProgram :: [String] -> ([Stm], [String])
+parseProgram [] = ([], [])
+parseProgram ("if":rest) =
+  let (condition, rest1) = parseBexp rest
+      (thenBranch, rest2) = trace (head rest1) parseProgram rest1
+      (elseBranch, rest3) = parseProgram rest2
+  in ([If condition thenBranch elseBranch], rest3)
+parseProgram ("while":rest) =
+  let (condition, rest1) = parseBexp rest
+      (body, rest2) = parseProgram rest1
+  in ([While condition body], rest2)
+parseProgram (var:":=":rest) =
+  let (expression, rest1) = parseAexp rest
+  in case rest1 of
+      (";":rest2) ->
+        let (nextStatements, rest3) = parseProgram rest2
+        in (Assign var expression : nextStatements, rest3)
+      ("":rest2) ->
+        parseProgram rest2
+      _ -> trace (getFirstElement rest1) error "Parse error: missing ';'"
+parseProgram (";":rest) = parseProgram rest -- Ignore semicolons
+parseProgram rest =
+  let (stmt, rest1) = parseStm rest
+      (nextStatements, rest2) = parseProgram rest1
+  in (stmt : nextStatements, rest2)
+
+getFirstElement :: [a] -> a
+getFirstElement [] = error "Empty list"
+getFirstElement (x:_) = x
+
+-- parseStm :: [String] -> (Stm, [String])
+parseStm :: [String] -> (Stm, [String])
+parseStm ("if":rest) =
+  let (condition, rest1) = parseBexp rest
+      (thenBranch, rest2) = parseProgram rest1
+      (elseBranch, rest3) = parseProgram rest2
+  in (If condition thenBranch elseBranch, rest3)
+parseStm ("while":rest) =
+  let (condition, rest1) = parseBexp rest
+      (body, rest2) = parseProgram rest1
+  in (While condition body, rest2)
+parseStm (var:":=":rest) =
+  let (expression, rest1) = parseAexp rest
+  in (Assign var expression, rest1)
+parseStm rest = error "Parse error: invalid statement"
+
+
+
+-- The main parse function to be used
 parse :: String -> Program
 parse input =
   case lexer input of
     [] -> []
-    tokens -> [fst (parseProgram tokens)]
-
--- lexer :: String -> [String]
-lexer :: String -> [String]
-lexer = words . filter (not . (`elem` ";"))
-
--- parseProgram :: [String] -> (Stm, [String])
-parseProgram :: [String] -> (Stm, [String])
-parseProgram [] = error "Parse error: unexpected end of input"
-parseProgram ("if":rest) =
-  let (cond, rest1) = parseBexp rest
-      (s1, rest2) = parseProgram rest1
-      (s2, rest3) = parseProgram rest2
-  in (If cond s1 s2, rest3)
-parseProgram ("while":rest) =
-  let (cond, rest1) = parseBexp rest
-      (body, rest2) = parseProgram rest1
-  in (While cond body, rest2)
-parseProgram ("x":":=":rest) =
-  let (expr, rest1) = parseAexp rest
-  in (Assign "x" expr, rest1)
-parseProgram (_:rest) = error "Parse error: unexpected input"
+    tokens -> let (parsedProgram, _) = parseProgram tokens in parsedProgram
 
 
 
+parseVar :: String -> [String] -> (Aexp, [String])
+parseVar var rest =
+  case rest of
+    ("-":num:rest1) | all isDigit num ->
+      (SubP (Var var) (Num (read num)), rest1)
+    _ -> (Var var, rest)
 
 
-
--- parseAexp :: [String] -> (Aexp, [String])
 parseAexp :: [String] -> (Aexp, [String])
 parseAexp [] = error "Parse error: unexpected end of input in arithmetic expression"
+parseAexp ("(":rest) =
+  let (e, rest1) = parseAexp rest
+  in case rest1 of
+       (")":rest2) -> (e, rest2)
+       (e2:rest2) -> parseAexp (e2:rest2)
+       _ -> error "Parse error: missing ')'"
 parseAexp (x:rest)
-  | all isDigit x = case reads x of
-                      [(n, rest1)] -> trace ("Parsed Numeric constant: " ++ show n) (Num n, rest1 : rest)
-                      _            -> error $ "Parse error: invalid numeric constant '" ++ x ++ "'"
-  | isLower (head x) = trace ("Parsed Variable: " ++ x) (Var x, rest)
-  | x == "(" =
-    let (e, rest1) = parseAexp rest
+  | all isDigit x =
+    case reads x of
+      [n] -> (Num (fst n), rest)
+      _   -> error $ "Parse error: invalid numeric constant '" ++ x ++ "'"
+  | isLower (head x) =
+    let (varExp, rest1) = parseVar x rest
     in case rest1 of
-         (")":rest2) -> trace "Parsed Parenthesized expression" (e, rest2)
-         _ -> error "Parse error: missing ')'"
-  | x == "-" =
-    let (e1, rest1) = parseAexp rest
-    in (NegP e1, rest1)
+         (op:rest2) | op `elem` ["+", "-", "*"] ->
+           let (nextExp, rest3) = parseAexp rest2
+               binOp = case op of
+                 "+" -> AddP
+                 "-" -> SubP
+                 "*" -> MulP
+                 _ -> error "Parse error: invalid operator"
+           in (binOp varExp nextExp, rest3)
+         _ -> (varExp, rest1)
   | otherwise = error $ "Parse error: invalid arithmetic expression '" ++ x ++ "'"
-
-
 
 
 
@@ -270,14 +319,23 @@ parseBexp :: [String] -> (Bexp, [String])
 parseBexp ("not":rest) =
   let (b, rest1) = parseBexp rest
   in (NotEq b, rest1)
-parseBexp ("true":rest) = (TrueB, rest)
-parseBexp ("false":rest) = (FalseB, rest)
+parseBexp ("True":rest) = (TrueB, rest)
+parseBexp ("False":rest) = (FalseB, rest)
 parseBexp ("and":rest) =
   let (e1, rest1) = parseBexp rest
       (e2, rest2) = parseBexp rest1
   in (AndB e1 e2, rest2)
-parseBexp rest =
-  let (e1, rest1) = parseAexp rest
+parseBexp ("(":rest) =
+  let (e, rest1) = parseBexp rest
+  in case rest1 of
+       (")":rest2) -> (e, rest2)
+       (e2:rest2) -> parseBexp (e2:rest2)
+       _ -> error "Parse error: missing ')'"
+parseBexp (")":rest) =
+  let (e, rest1) = parseBexp rest
+  in parseBexp rest
+parseBexp input =
+  let (e1, rest1) = parseAexp input
   in case rest1 of
        ("==":r) ->
          let (e2, rest2) = parseAexp r
@@ -285,7 +343,8 @@ parseBexp rest =
        ("<=":r) ->
          let (e2, rest2) = parseAexp r
          in (LeP e1 e2, rest2)
-       _ -> error "Parse error: invalid boolean expression"
+       _ -> error  "Parse error: invalid boolean expression"
+
 
 
 
@@ -374,15 +433,10 @@ main = do
     putStrLn ""
 
     putStrLn "Test Parser"
-    print $ testParser "x := 5; x := x - 1;" 
-    print $ testParser "if (not True and 2 <= 5 = 3 == 4) then x :=1; else y := 2;" 
-    print $ testParser "x := 42; if x <= 43 then x := 1; else (x := 33; x := x+1;)" 
-    print $ testParser "x := 42; if x <= 43 then x := 1; else x := 33; x := x+1;" 
+    print $ testParser "x := 5; x := x - 1;"
+    print $ testParser "if (not True and 2 <= 5 = 3 == 4) then x :=1; else y := 2;"
+    print $ testParser "x := 42; if x <= 43 then x := 1; else (x := 33; x := x+1;)"
+    print $ testParser "x := 42; if x <= 43 then x := 1; else x := 33; x := x+1;"
     print $ testParser "x := 42; if x <= 43 then x := 1; else x := 33; x := x+1; z := x+x;"
-    print $ testParser "x := 2; y := (x - 3)*(4 + 2*3); z := x +x*(2);" 
+    print $ testParser "x := 2; y := (x - 3)*(4 + 2*3); z := x +x*(2);"
     -- print $ testParser "i := 10; fact := 1; while (not(i == 1)) do (fact := fact * i; i := i - 1;);" 
-
-
-    
-
-
